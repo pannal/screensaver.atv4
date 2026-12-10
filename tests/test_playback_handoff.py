@@ -229,5 +229,34 @@ class PlaybackHandoffContractTests(unittest.TestCase):
         )
 
 
+    def test_direct_playback_appends_verifypeer_false_for_apple_https(self):
+        apple_url = "https://sylvan.apple.com/Videos/scene.mov"
+        subject, events, _ = self.make_screensaver([apple_url], 1)
+        original_monitor = atv.monitor
+        atv.monitor = RecordingMonitor(events)
+        try:
+            subject.start_playback()
+        finally:
+            atv.monitor = original_monitor
+
+        self.assertEqual([("play", f"{apple_url}|verifypeer=false", True)], events)
+
+    def test_direct_playback_stops_after_consecutive_failures(self):
+        subject, events, _ = self.make_screensaver(
+            ["https://example.test/a.mov", "https://example.test/b.mov"],
+            stop_after_plays=999,
+        )
+        original_monitor = atv.monitor
+        atv.monitor = RecordingMonitor(events)
+        try:
+            with patch.object(atv.xbmc, "log"):
+                subject.start_playback()
+        finally:
+            atv.monitor = original_monitor
+
+        play_calls = [e for e in events if e[0] == "play"]
+        self.assertEqual(subject.MAX_CONSECUTIVE_FAILURES, len(play_calls))
+        self.assertFalse(subject.active)
+
 if __name__ == "__main__":
     unittest.main()

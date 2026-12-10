@@ -6,8 +6,13 @@
    See LICENSE for more information.
 """
 
+import ssl
+from urllib.parse import urlsplit
+
 import xbmcaddon
 import xbmcgui
+
+APPLE_AERIAL_HOSTS = {"sylvan.apple.com"}
 
 addon = xbmcaddon.Addon()
 addon_path = addon.getAddonInfo("path")
@@ -55,3 +60,27 @@ def compute_block_key_list(enable_4k, enable_hdr, enable_hevc):
     # Always check H264 as the default option
     block_key_list.append("url-1080-H264")
     return block_key_list
+
+
+def is_apple_aerial_https(url):
+    """Return True when url is an HTTPS stream on Apple's private-CA Aerial CDN."""
+    parsed = urlsplit(str(url))
+    return (
+        parsed.scheme.lower() == "https"
+        and (parsed.hostname or "").lower() in APPLE_AERIAL_HOSTS
+    )
+
+
+def ssl_context_for_url(url):
+    """Return an unverified SSL context only for Apple's private-CA Aerial host."""
+    if is_apple_aerial_https(url):
+        return ssl._create_unverified_context()
+    return None
+
+
+def kodi_playback_url(item):
+    """Append |verifypeer=false only for Kodi playback of Apple's private-CA host."""
+    text = str(item)
+    if is_apple_aerial_https(text) and "|" not in text:
+        return f"{text}|verifypeer=false"
+    return item

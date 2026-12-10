@@ -16,7 +16,7 @@ from urllib.parse import unquote, urlsplit
 import xbmc
 import xbmcgui
 
-from .commonatv import translate, addon, addon_path
+from .commonatv import translate, addon, addon_path, kodi_playback_url
 from .continuous import ContinuousStream
 from .offline import offline
 from .playlist import AtvPlaylist
@@ -297,8 +297,11 @@ class Screensaver(xbmcgui.WindowXML):
             elif not continuous_stream.is_running():
                 raise RuntimeError("continuous FFmpeg process exited")
 
+    MAX_CONSECUTIVE_FAILURES = 5
+
     def start_direct_playback(self):
         self.playindex = 0
+        consecutive_failures = 0
         active_item = self.video_playlist[self.playindex]
         active_asset_id = playback_asset_id(active_item)
         self.transition_diagnostics.record(
@@ -311,7 +314,7 @@ class Screensaver(xbmcgui.WindowXML):
             index=self.playindex,
             source=playback_source(active_item),
         )
-        self.atv4player.play(active_item, windowed=True)
+        self.atv4player.play(kodi_playback_url(active_item), windowed=True)
         self.transition_diagnostics.record(
             "play-returned", asset_id=active_asset_id, index=self.playindex
         )
@@ -319,13 +322,22 @@ class Screensaver(xbmcgui.WindowXML):
             monitor.waitForAbort(1)
             # If we finish playing the video
             if self.atv4player.isPlaying():
+                consecutive_failures = 0
                 self.atv4player.record_progress_sample()
             elif self.active:
+                consecutive_failures += 1
                 self.transition_diagnostics.record(
                     "stopped-observed",
                     asset_id=active_asset_id,
                     index=self.playindex,
                 )
+                if consecutive_failures >= self.MAX_CONSECUTIVE_FAILURES:
+                    xbmc.log(
+                        msg="[Aerial Screensaver] Stopping direct playback after repeated consecutive failures",
+                        level=xbmc.LOGWARNING,
+                    )
+                    self.active = False
+                    break
                 # Increment the iterator used to access the array or reset to 0
                 if self.playindex < len(self.video_playlist) - 1:
                     self.playindex += 1
@@ -341,7 +353,7 @@ class Screensaver(xbmcgui.WindowXML):
                     index=self.playindex,
                     source=playback_source(active_item),
                 )
-                self.atv4player.play(active_item, windowed=True)
+                self.atv4player.play(kodi_playback_url(active_item), windowed=True)
                 self.transition_diagnostics.record(
                     "play-returned", asset_id=active_asset_id, index=self.playindex
                 )
