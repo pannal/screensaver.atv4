@@ -95,8 +95,27 @@ def open_url(url):
 
 
 def kodi_playback_url(item):
-    """Append |verifypeer=false only for Kodi playback of Apple's private-CA host."""
+    """Disable peer verification and redirects only for Apple's private-CA host.
+
+    Kodi's CCurlFile applies peer verification and redirect following to the
+    same curl handle, so redirect-limit=0 is always paired with
+    verifypeer=false to prevent redirects from carrying the exception to
+    another HTTPS host.
+    """
     text = str(item)
-    if is_apple_aerial_https(text) and "|" not in text:
-        return f"{text}|verifypeer=false"
-    return item
+    base, sep, raw_options = text.partition("|")
+    if not is_apple_aerial_https(base):
+        return item
+
+    options = []
+    if sep and raw_options:
+        for part in raw_options.split("&"):
+            if not part:
+                continue
+            key = part.split("=", 1)[0].lower()
+            if key in ("verifypeer", "redirect-limit"):
+                continue
+            options.append(part)
+
+    options.extend(("verifypeer=false", "redirect-limit=0"))
+    return f"{base}|{'&'.join(options)}"

@@ -91,18 +91,27 @@ class PlaylistContractTests(unittest.TestCase):
 
     def test_apple_aerial_https_helpers_are_scoped_to_sylvan_apple_com(self):
         apple_url = "https://sylvan.apple.com/Videos/test.mov"
+        apple_http = "http://sylvan.apple.com/Videos/test.mov"
         other_https = "https://example.test/test.mov"
         local_path = os.path.join("cache", "aerials", "test.mov")
+        expected = f"{apple_url}|verifypeer=false&redirect-limit=0"
 
         self.assertTrue(commonatv.is_apple_aerial_https(apple_url))
+        self.assertFalse(commonatv.is_apple_aerial_https(apple_http))
         self.assertFalse(commonatv.is_apple_aerial_https(other_https))
         self.assertFalse(commonatv.is_apple_aerial_https(local_path))
 
-        self.assertEqual(f"{apple_url}|verifypeer=false", commonatv.kodi_playback_url(apple_url))
+        self.assertEqual(expected, commonatv.kodi_playback_url(apple_url))
+        self.assertEqual(expected, commonatv.kodi_playback_url(expected))
         self.assertEqual(
-            f"{apple_url}|verifypeer=false",
+            expected,
             commonatv.kodi_playback_url(f"{apple_url}|verifypeer=false"),
         )
+        self.assertEqual(
+            f"{apple_url}|User-Agent=Test&verifypeer=false&redirect-limit=0",
+            commonatv.kodi_playback_url(f"{apple_url}|User-Agent=Test&redirect-limit=5"),
+        )
+        self.assertEqual(apple_http, commonatv.kodi_playback_url(apple_http))
         self.assertEqual(other_https, commonatv.kodi_playback_url(other_https))
         self.assertEqual(local_path, commonatv.kodi_playback_url(local_path))
 
