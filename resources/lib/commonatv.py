@@ -6,8 +6,15 @@
    See LICENSE for more information.
 """
 
+import http.client
+import ssl
+from urllib import request
+from urllib.parse import urlsplit
+
 import xbmcaddon
 import xbmcgui
+
+APPLE_AERIAL_HOSTS = {"sylvan.apple.com"}
 
 addon = xbmcaddon.Addon()
 addon_path = addon.getAddonInfo("path")
@@ -55,3 +62,41 @@ def compute_block_key_list(enable_4k, enable_hdr, enable_hevc):
     # Always check H264 as the default option
     block_key_list.append("url-1080-H264")
     return block_key_list
+
+
+def is_apple_aerial_https(url):
+    """Return True when url is an HTTPS stream on Apple's private-CA Aerial CDN."""
+    parsed = urlsplit(str(url))
+    return (
+        parsed.scheme.lower() == "https"
+        and (parsed.hostname or "").lower() in APPLE_AERIAL_HOSTS
+    )
+
+
+class AppleAerialHTTPSHandler(request.HTTPSHandler):
+    """Choose the TLS context per request, so every redirect hop is checked.
+
+    Only requests to Apple's private-CA Aerial host skip certificate
+    verification. Any other HTTPS host, including one reached by a redirect
+    from Apple, gets Python's normal verified context.
+    """
+
+    def https_open(self, req):
+        if is_apple_aerial_https(req.full_url):
+            context = ssl._create_unverified_context()
+        else:
+            context = ssl.create_default_context()
+        return self.do_open(http.client.HTTPSConnection, req, context=context)
+
+
+def open_url(url):
+    """Open url with certificate verification relaxed only for Apple's Aerial host."""
+    return request.build_opener(AppleAerialHTTPSHandler()).open(url)
+
+
+def kodi_playback_url(item):
+    """Append |verifypeer=false only for Kodi playback of Apple's private-CA host."""
+    text = str(item)
+    if is_apple_aerial_https(text) and "|" not in text:
+        return f"{text}|verifypeer=false"
+    return item

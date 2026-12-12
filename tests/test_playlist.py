@@ -14,7 +14,7 @@ from kodi_stubs import install
 
 install()
 
-from resources.lib import playlist  # noqa: E402
+from resources.lib import commonatv, playlist  # noqa: E402
 
 
 class PlaylistContractTests(unittest.TestCase):
@@ -54,8 +54,8 @@ class PlaylistContractTests(unittest.TestCase):
             result = subject.compute_playlist_array()
 
         self.assertEqual([
-            "http://example.test/beta.mov",
-            "http://example.test/alpha.mov",
+            "https://example.test/beta.mov",
+            "https://example.test/alpha.mov",
         ], result)
         shuffle.assert_called_once_with(result)
 
@@ -72,7 +72,7 @@ class PlaylistContractTests(unittest.TestCase):
 
         self.assertEqual([
             local_alpha,
-            "http://example.test/beta.mov",
+            "https://example.test/beta.mov",
         ], result)
 
     def test_forced_offline_excludes_only_uncached_items(self):
@@ -88,6 +88,23 @@ class PlaylistContractTests(unittest.TestCase):
 
         self.assertEqual([local_alpha], result)
 
+
+    def test_apple_aerial_https_helpers_are_scoped_to_sylvan_apple_com(self):
+        apple_url = "https://sylvan.apple.com/Videos/test.mov"
+        other_https = "https://example.test/test.mov"
+        local_path = os.path.join("cache", "aerials", "test.mov")
+
+        self.assertTrue(commonatv.is_apple_aerial_https(apple_url))
+        self.assertFalse(commonatv.is_apple_aerial_https(other_https))
+        self.assertFalse(commonatv.is_apple_aerial_https(local_path))
+
+        self.assertEqual(f"{apple_url}|verifypeer=false", commonatv.kodi_playback_url(apple_url))
+        self.assertEqual(
+            f"{apple_url}|verifypeer=false",
+            commonatv.kodi_playback_url(f"{apple_url}|verifypeer=false"),
+        )
+        self.assertEqual(other_https, commonatv.kodi_playback_url(other_https))
+        self.assertEqual(local_path, commonatv.kodi_playback_url(local_path))
 
 if __name__ == "__main__":
     unittest.main()

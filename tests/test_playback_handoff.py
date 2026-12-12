@@ -13,7 +13,7 @@ from kodi_stubs import install
 
 install()
 
-from resources.lib import atv  # noqa: E402
+from resources.lib import atv, screensaver  # noqa: E402
 
 
 class RecordingMonitor:
@@ -47,6 +47,9 @@ class StoppedPlayer:
     def set_active_item(self, item):
         self.active_item = item
 
+    def stop(self):
+        self.events.append(("stop",))
+
     def play(self, item, windowed=False):
         self.play_count += 1
         self.events.append(("play", item, windowed))
@@ -66,6 +69,8 @@ class PlaybackHandoffContractTests(unittest.TestCase):
         events = []
         subject = object.__new__(atv.Screensaver)
         subject.active = True
+        subject.continuous_stream = None
+        subject.close = Mock()
         subject.video_playlist = playlist_items
         subject.atv4player = StoppedPlayer(subject, events, stop_after_plays)
         subject.transition_diagnostics = RecordingDiagnostics()
@@ -228,6 +233,46 @@ class PlaybackHandoffContractTests(unittest.TestCase):
             level=atv.xbmc.LOGINFO,
         )
 
+
+    def test_direct_playback_appends_verifypeer_false_for_apple_https(self):
+        apple_url = "https://sylvan.apple.com/Videos/scene.mov"
+        subject, events, _ = self.make_screensaver([apple_url], 1)
+        original_monitor = atv.monitor
+        atv.monitor = RecordingMonitor(events)
+        try:
+            subject.start_playback()
+        finally:
+            atv.monitor = original_monitor
+
+        self.assertEqual([("play", f"{apple_url}|verifypeer=false", True)], events)
+
+    def test_direct_playback_failure_limit_exits_like_a_keypress(self):
+        subject, events, _ = self.make_screensaver(
+            ["https://example.test/a.mov", "https://example.test/b.mov"],
+            stop_after_plays=999,
+        )
+        atv.addon.settings["is_locked"] = True
+        original_monitor = atv.monitor
+        atv.monitor = RecordingMonitor(events)
+        try:
+            with patch.object(atv.xbmc, "log"):
+                subject.start_playback()
+        finally:
+            atv.monitor = original_monitor
+
+        play_calls = [e for e in events if e[0] == "play"]
+        self.assertEqual(subject.MAX_CONSECUTIVE_FAILURES, len(play_calls))
+        self.assertFalse(subject.active)
+        # Normal exit cleanup: player stopped, modal window closed, lock released
+        self.assertEqual(("stop",), events[-1])
+        subject.close.assert_called_once_with()
+        self.assertFalse(atv.addon.getSettingBool("is_locked"))
+
+        # The next idle timeout launches Aerial again rather than the
+        # transparent placeholder used while a session holds the lock.
+        with patch.object(screensaver.xbmc, "executebuiltin") as builtin:
+            screensaver.run()
+        builtin.assert_called_once_with("RunAddon(screensaver.atv4)")
 
 if __name__ == "__main__":
     unittest.main()

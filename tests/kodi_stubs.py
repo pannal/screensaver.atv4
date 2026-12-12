@@ -44,6 +44,23 @@ class DummyWindow:
     pass
 
 
+class FakeVFSFile:
+    def __init__(self, path, mode="r"):
+        self._file = open(path, "wb" if "w" in mode else "rb")
+
+    def write(self, data):
+        return self._file.write(data)
+
+    def readBytes(self):
+        return self._file.read()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self._file.close()
+
+
 class DummyMonitor:
     def waitForAbort(self, timeout):
         return False
@@ -79,6 +96,8 @@ def install():
     xbmcvfs = types.ModuleType("xbmcvfs")
     xbmcvfs.exists = lambda path: False
     xbmcvfs.translatePath = lambda path: path
+    xbmcvfs.delete = lambda path: True
+    xbmcvfs.File = FakeVFSFile
 
     sys.modules.update({
         "xbmc": xbmc,
