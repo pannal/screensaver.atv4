@@ -98,10 +98,6 @@ class PlaylistContractTests(unittest.TestCase):
         self.assertFalse(commonatv.is_apple_aerial_https(other_https))
         self.assertFalse(commonatv.is_apple_aerial_https(local_path))
 
-        self.assertIsNotNone(commonatv.ssl_context_for_url(apple_url))
-        self.assertIsNone(commonatv.ssl_context_for_url(other_https))
-        self.assertIsNone(commonatv.ssl_context_for_url(local_path))
-
         self.assertEqual(f"{apple_url}|verifypeer=false", commonatv.kodi_playback_url(apple_url))
         self.assertEqual(
             f"{apple_url}|verifypeer=false",

@@ -11,7 +11,6 @@ import os
 import shutil
 import tarfile
 from random import shuffle
-from urllib import request
 
 import xbmc
 import xbmcvfs
@@ -21,7 +20,7 @@ from .commonatv import (
     addon_path,
     compute_block_key_list,
     find_ranked_key_in_dict,
-    ssl_context_for_url,
+    open_url,
 )
 
 # Apple's URL of the resources.tar file containing entries.json
@@ -38,10 +37,7 @@ local_entries_json_path = os.path.join(addon_path, "resources", "entries.json")
 def get_latest_entries_from_apple():
     xbmc.log("Downloading the Apple Aerials resources.tar to disk", level=xbmc.LOGDEBUG)
 
-    with request.urlopen(
-        apple_resources_tar_url,
-        context=ssl_context_for_url(apple_resources_tar_url),
-    ) as response, open(apple_local_tar_path, "wb") as out_file:
+    with open_url(apple_resources_tar_url) as response, open(apple_local_tar_path, "wb") as out_file:
         shutil.copyfileobj(response, out_file)
     # https://www.tutorialspoint.com/How-are-files-extracted-from-a-tar-file-using-Python
     apple_tar = tarfile.open(apple_local_tar_path)

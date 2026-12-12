@@ -254,9 +254,13 @@ class Screensaver(xbmcgui.WindowXML):
             self.continuous_stream.stop()
         self.close()
 
-    def onAction(self, action):
+    def exit_screensaver(self):
+        """Release the lock, stop playback and close the window."""
         addon.setSettingBool("is_locked", False)
         self.clearAll()
+
+    def onAction(self, action):
+        self.exit_screensaver()
 
     def start_playback(self):
         continuous_stream = ContinuousStream(self.video_playlist)
@@ -336,7 +340,10 @@ class Screensaver(xbmcgui.WindowXML):
                         msg="[Aerial Screensaver] Stopping direct playback after repeated consecutive failures",
                         level=xbmc.LOGWARNING,
                     )
-                    self.active = False
+                    # Leave through the same path as a keypress so the modal
+                    # window closes and is_locked is cleared; otherwise run()
+                    # stays in doModal() and the saver cannot start again.
+                    self.exit_screensaver()
                     break
                 # Increment the iterator used to access the array or reset to 0
                 if self.playindex < len(self.video_playlist) - 1:

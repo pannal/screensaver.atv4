@@ -6,7 +6,9 @@
    See LICENSE for more information.
 """
 
+import http.client
 import ssl
+from urllib import request
 from urllib.parse import urlsplit
 
 import xbmcaddon
@@ -71,11 +73,25 @@ def is_apple_aerial_https(url):
     )
 
 
-def ssl_context_for_url(url):
-    """Return an unverified SSL context only for Apple's private-CA Aerial host."""
-    if is_apple_aerial_https(url):
-        return ssl._create_unverified_context()
-    return None
+class AppleAerialHTTPSHandler(request.HTTPSHandler):
+    """Choose the TLS context per request, so every redirect hop is checked.
+
+    Only requests to Apple's private-CA Aerial host skip certificate
+    verification. Any other HTTPS host, including one reached by a redirect
+    from Apple, gets Python's normal verified context.
+    """
+
+    def https_open(self, req):
+        if is_apple_aerial_https(req.full_url):
+            context = ssl._create_unverified_context()
+        else:
+            context = ssl.create_default_context()
+        return self.do_open(http.client.HTTPSConnection, req, context=context)
+
+
+def open_url(url):
+    """Open url with certificate verification relaxed only for Apple's Aerial host."""
+    return request.build_opener(AppleAerialHTTPSHandler()).open(url)
 
 
 def kodi_playback_url(item):
