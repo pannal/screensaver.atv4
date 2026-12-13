@@ -13,7 +13,7 @@ from kodi_stubs import install
 
 install()
 
-from resources.lib import atv  # noqa: E402
+from resources.lib import atv, screensaver  # noqa: E402
 
 
 class RecordingMonitor:
@@ -47,6 +47,9 @@ class StoppedPlayer:
     def set_active_item(self, item):
         self.active_item = item
 
+    def stop(self):
+        self.events.append(("stop",))
+
     def play(self, item, windowed=False):
         self.play_count += 1
         self.events.append(("play", item, windowed))
@@ -66,6 +69,8 @@ class PlaybackHandoffContractTests(unittest.TestCase):
         events = []
         subject = object.__new__(atv.Screensaver)
         subject.active = True
+        subject.continuous_stream = None
+        subject.close = Mock()
         subject.video_playlist = playlist_items
         subject.atv4player = StoppedPlayer(subject, events, stop_after_plays)
         subject.transition_diagnostics = RecordingDiagnostics()
@@ -228,6 +233,96 @@ class PlaybackHandoffContractTests(unittest.TestCase):
             level=atv.xbmc.LOGINFO,
         )
 
+
+    def test_direct_playback_disables_verifypeer_and_redirects_for_apple_https_only(self):
+        apple_first = "https://sylvan.apple.com/Videos/first.mov"
+        other_https = "https://example.test/second.mov"
+        apple_second = "https://sylvan.apple.com/Videos/third.mov"
+        subject, events, diagnostic_events = self.make_screensaver(
+            [apple_first, other_https, apple_second],
+            stop_after_plays=3,
+        )
+        original_monitor = atv.monitor
+        atv.monitor = RecordingMonitor(events)
+        try:
+            subject.start_playback()
+        finally:
+            atv.monitor = original_monitor
+
+        play_calls = [event for event in events if event[0] == "play"]
+        self.assertEqual([
+            ("play", f"{apple_first}|verifypeer=false&redirect-limit=0", True),
+            ("play", other_https, True),
+            ("play", f"{apple_second}|verifypeer=false&redirect-limit=0", True),
+        ], play_calls)
+        self.assertEqual(apple_second, subject.atv4player.active_item)
+        requested = [fields for event, fields in diagnostic_events if event == "play-requested"]
+        self.assertEqual([
+            {
+                "asset_id": atv.playback_asset_id(apple_first),
+                "index": 0,
+                "source": "stream",
+            },
+            {
+                "asset_id": atv.playback_asset_id(other_https),
+                "index": 1,
+                "source": "stream",
+            },
+            {
+                "asset_id": atv.playback_asset_id(apple_second),
+                "index": 2,
+                "source": "stream",
+            },
+        ], requested)
+
+    def test_direct_playback_initial_non_apple_stays_verified_and_next_apple_is_scoped(self):
+        other_https = "https://example.test/first.mov"
+        apple_url = "https://sylvan.apple.com/Videos/second.mov"
+        subject, events, _ = self.make_screensaver(
+            [other_https, apple_url],
+            stop_after_plays=2,
+        )
+        original_monitor = atv.monitor
+        atv.monitor = RecordingMonitor(events)
+        try:
+            subject.start_playback()
+        finally:
+            atv.monitor = original_monitor
+
+        play_calls = [event for event in events if event[0] == "play"]
+        self.assertEqual([
+            ("play", other_https, True),
+            ("play", f"{apple_url}|verifypeer=false&redirect-limit=0", True),
+        ], play_calls)
+        self.assertEqual(apple_url, subject.atv4player.active_item)
+
+    def test_direct_playback_failure_limit_exits_like_a_keypress(self):
+        subject, events, _ = self.make_screensaver(
+            ["https://example.test/a.mov", "https://example.test/b.mov"],
+            stop_after_plays=999,
+        )
+        atv.addon.settings["is_locked"] = True
+        original_monitor = atv.monitor
+        atv.monitor = RecordingMonitor(events)
+        try:
+            with patch.object(atv.xbmc, "log"):
+                subject.start_playback()
+        finally:
+            atv.monitor = original_monitor
+
+        play_calls = [e for e in events if e[0] == "play"]
+        self.assertEqual(subject.MAX_CONSECUTIVE_FAILURES, len(play_calls))
+        self.assertFalse(subject.active)
+        # Normal exit cleanup: player stopped, modal window closed, lock released
+        self.assertEqual(("stop",), events[-1])
+        subject.close.assert_called_once_with()
+        self.assertFalse(atv.addon.getSettingBool("is_locked"))
+
+        # The next idle timeout launches Aerial again rather than the
+        # transparent placeholder used while a session holds the lock.
+        with patch.object(screensaver.xbmc, "executebuiltin") as builtin:
+            screensaver.run()
+        builtin.assert_called_once_with("RunAddon(screensaver.atv4)")
 
 if __name__ == "__main__":
     unittest.main()
